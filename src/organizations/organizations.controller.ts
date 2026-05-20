@@ -15,6 +15,7 @@ function parseMultipart(rawReq: any): Promise<{
   return new Promise((resolve, reject) => {
     const fields: Record<string, string> = {};
     const files: Record<string, { buffer: Buffer; mimetype: string }> = {};
+    const filePromises: Array<Promise<void>> = [];
 
     let bb: any;
     try {
@@ -28,15 +29,23 @@ function parseMultipart(rawReq: any): Promise<{
     });
 
     bb.on('file', (name: string, file: any, info: any) => {
-      const chunks: Buffer[] = [];
-      file.on('data', (chunk: Buffer) => chunks.push(chunk));
-      file.on('end', () => {
-        files[name] = { buffer: Buffer.concat(chunks), mimetype: info.mimeType };
+      // Collect each file stream into a buffer, wait until the stream ends
+      const fp = new Promise<void>((resFile, rejFile) => {
+        const chunks: Buffer[] = [];
+        file.on('data', (chunk: Buffer) => chunks.push(chunk));
+        file.on('end', () => {
+          files[name] = { buffer: Buffer.concat(chunks), mimetype: info.mimeType };
+          resFile();
+        });
+        file.on('error', rejFile);
       });
-      file.on('error', (err: Error) => reject(err));
+      filePromises.push(fp);
     });
 
-    bb.on('finish', () => resolve({ fields, files }));
+    bb.on('finish', () => {
+      // Wait for all file streams to fully drain before resolving
+      Promise.all(filePromises).then(() => resolve({ fields, files })).catch(reject);
+    });
     bb.on('error', (err: Error) => reject(err));
 
     rawReq.pipe(bb);

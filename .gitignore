@@ -1,0 +1,11 @@
+.env
+.env.example
+.env.ejemplo
+
+node_modules/
+dist/
+coverage/
+
+.DS_Store
+
+uploads/
